@@ -165,9 +165,11 @@ if strategy.position_size == 0 and lastEntryDir != 0
     shortEntryOrderPlaced := false
 
 // ───────────── 상태 테이블 (우하단: 성과표와 겹치지 않게 이동) ─────────────
+// calc_on_every_tick=false 전략은 진행 중인 봉에서 계산되지 않으므로, 마지막 확정봉에서도 표를 그립니다.
+drawNow = barstate.islastconfirmedhistory or barstate.islast
 showTable = input.bool(true, "Table on/off", group="대시보드")
 var table myTable = table.new(position.bottom_right, 2, 2, border_width=2, frame_color=color.new(#5a1267, 0), bgcolor=color.new(#384536, 75))
-if showTable and barstate.islast
+if showTable and drawNow
     color bgHeader = color.new(#f34821, 50)
     table.cell(myTable, 0, 0, "Strategy Mode", text_color=color.white, bgcolor=bgHeader, text_size=size.normal)
     table.cell(myTable, 1, 0, "Status", text_color=color.white, bgcolor=bgHeader, text_size=size.normal)
@@ -202,7 +204,7 @@ if inRange and na(firstBarTime)
     firstBarTime := time
 
 var table dashTable = table.new(position.top_right, 1, 10, border_width=1)
-if i_showDashboard and barstate.islast
+if i_showDashboard and drawNow
     color neutral = color.new(color.black, 0)
     float profitPct = strategy.netprofit / strategy.initial_capital * 100
     float days = na(firstBarTime) ? 1.0 : math.max(1.0, (math.min(time, endTime) - firstBarTime) / 86400000.0)
