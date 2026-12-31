@@ -106,11 +106,17 @@ def bar(i,m,s,st,L,S,fee,slip,oca,T,nt,hi=1e300,lo=-1e300):
         nt=leg(b,c,st,L,S,i,fee,slip,oca,T,nt)
     return nt
 @njit(cache=True)
-def sim_orig(C,H,Lo,m,s,okL,okS,lb,rb,tpm,slm,ta,to,size,fee,slip,start,tie,oca=False):
+def sim_orig(C,H,Lo,m,s,okL,okS,lb,rb,tpm,slm,ta,to,size,fee,slip,start,tie,oca=False,cool=0,cut=1.0,cool2=0):
     n=len(C); st=np.zeros(12); st[10]=1; L=np.zeros(7); S=np.zeros(7); T=np.zeros((4*n+10,9)); nt=0; eq=np.ones(n)
     hp=lp=np.nan; hb=lbar=-1; uh=ul=-1; xh=xl=-9; pl=ps=False; ld=0; mb=lb+rb+1
+    lossb=-10**6; streak=0; seen=0; until=-1
     for i in range(n):
         if L[0]!=0 or S[0]!=0 or st[0]!=0: nt=bar(i,m,s,st,L,S,fee,slip,oca,T,nt,H[i],Lo[i])
+        while seen<nt:
+            if T[seen,6]<0:
+                streak+=1; until=i+(cool if streak<2 else max(cool,cool2))
+            else: streak=0
+            seen+=1
         eq[i]=st[10]+(st[2]*(C[i]-st[1])*st[0] if st[0]!=0 else 0)
         if i<mb-1: continue
         w=H[i-mb+1:i+1]; k=0
@@ -127,8 +133,8 @@ def sim_orig(C,H,Lo,m,s,okL,okS,lb,rb,tpm,slm,ta,to,size,fee,slip,start,tie,oca=
             if ps: S[0]=0; ps=False
         cl=i>=start and okL[i] and hb>=0 and (hb!=uh or xh==i) and not pl
         cs=i>=start and okS[i] and lbar>=0 and (lbar!=ul or xl==i) and not ps
-        if st[0]==0:
-            q=max(0,st[10])*size/C[i]
+        if st[0]==0 and i>=until:
+            q=max(0,st[10])*size/C[i]*(cut if streak>0 else 1.0)
             if cl:
                 L[0]=1;L[1]=hp;L[2]=hp*(1-slm);L[3]=hp*(1+tpm);L[4]=ta*hp;L[5]=to*hp;L[6]=q;pl=True
             if cs:

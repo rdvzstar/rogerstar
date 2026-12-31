@@ -23,22 +23,32 @@ mb = lb + rb + 1
 useTrend = input.bool(true, "Use EMA Trend Filter", group="Trend Strategy", tooltip="종가가 EMA 위면 롱만, 아래면 숏만 진입합니다.")
 emaLen   = input.int(50, "Trend EMA Length", minval=1, group="Trend Strategy")
 
-// ───────────── 선택 필터 (EMA 필터 사용 시 결과에 영향이 없어 기본 OFF) ─────────────
-useBBFilter  = input.bool(false, "Use Bollinger Bands Filter", group="Optional Filters")
-bbLength     = input.int(20, "BB Length", minval=1, group="Optional Filters")
-bbMult       = input.float(3.2, "BB Deviation Multiplier", minval=0.1, step=0.1, group="Optional Filters")
-useRsiFilter = input.bool(false, "Use RSI Momentum Filter", group="Optional Filters")
-rsiLength    = input.int(7, "RSI Length", minval=1, group="Optional Filters")
-rsiBuyMin    = input.float(20.0, "Long Min RSI >=", minval=0, maxval=100, group="Optional Filters")
-rsiSellMax   = input.float(66.0, "Short Max RSI <=", minval=0, maxval=100, group="Optional Filters")
+// ───────────── 승률 필터 (연속 손절 억제) ─────────────
+useAtrFilter = input.bool(true, "Use Volatility Filter (ATR)", group="Winrate Filters", tooltip="ATR(14)이 종가의 설정 % 를 넘는 급변동 구간에서는 진입하지 않습니다.")
+atrMaxPct    = input.float(6.5, "Max ATR (% of price)", minval=0.1, step=0.1, group="Winrate Filters")
+useVolFilter = input.bool(true, "Use Volume Filter", group="Winrate Filters", tooltip="거래량이 20봉 평균의 설정 배수보다 적으면 진입하지 않습니다.")
+volMult      = input.float(0.5, "Min Volume (x SMA20)", minval=0.0, step=0.1, group="Winrate Filters")
+useRsiFilter = input.bool(true, "Use RSI Momentum Filter", group="Winrate Filters")
+rsiLength    = input.int(14, "RSI Length", minval=1, group="Winrate Filters")
+rsiBuyMin    = input.float(55.0, "Long Min RSI >=", minval=0, maxval=100, group="Winrate Filters")
+rsiSellMax   = input.float(45.0, "Short Max RSI <=", minval=0, maxval=100, group="Winrate Filters")
+useBBFilter  = input.bool(false, "Use Bollinger Bands Filter", group="Winrate Filters")
+bbLength     = input.int(20, "BB Length", minval=1, group="Winrate Filters")
+bbMult       = input.float(3.2, "BB Deviation Multiplier", minval=0.1, step=0.1, group="Winrate Filters")
+
+// ───────────── 연속 손절 보호 ─────────────
+useLossGuard = input.bool(true, "Use Loss Guard", group="Loss Guard")
+coolBars1    = input.int(6, "Pause after 1 loss (bars)", minval=0, group="Loss Guard", tooltip="손절 후 이 봉 수만큼 신규 진입을 쉽니다. 4시간봉 6봉 = 24시간")
+coolBars2    = input.int(42, "Pause after 2+ losses in a row (bars)", minval=0, group="Loss Guard", tooltip="연속 2회 이상 손절 시 휴식. 4시간봉 42봉 = 7일")
+lossSizePct  = input.float(50.0, "Position size after a loss (%)", minval=1, maxval=100, group="Loss Guard", tooltip="손절 직후 매매는 이 비율로 줄이고, 익절하면 100%로 복귀합니다.")
 
 // ───────────── 익절 / 손절 ─────────────
 tpMultiplier = input.float(16.0, "TP (%)", minval=0.1, step=0.1, group="익절/손절") / 100
-slMultiplier = input.float(2.5,  "SL (%)", minval=0.1, step=0.1, group="익절/손절") / 100
+slMultiplier = input.float(4.0,  "SL (%)", minval=0.1, step=0.1, group="익절/손절") / 100
 
 // ───────────── 4. 트레일링 스톱 ─────────────
 useTS  = input.bool(true, "Trailing Stop", group="Trailing Stop")
-ts_act = input.float(2.5, "TS Activation (%)", minval=0.01, step=0.01, group="Trailing Stop")
+ts_act = input.float(1.5, "TS Activation (%)", minval=0.01, step=0.01, group="Trailing Stop")
 ts_off = input.float(0.3, "TS Offset (%)",     minval=0.01, step=0.01, group="Trailing Stop")
 
 // ───────────── 지표 ─────────────
@@ -48,6 +58,8 @@ upperBB = basis + dev
 lowerBB = basis - dev
 currRsi = ta.rsi(close, rsiLength)
 trendEma = ta.ema(close, emaLen)
+atrPct   = ta.atr(14) / close * 100
+volAvg   = ta.sma(volume, 20)
 plot(useTrend ? trendEma : na, "Trend EMA", color=color.new(color.orange, 0), linewidth=2)
 
 trendLongOK  = not useTrend or close > trendEma
@@ -56,8 +68,10 @@ bbLongOK     = not useBBFilter or close > lowerBB
 bbShortOK    = not useBBFilter or close < upperBB
 rsiLongOK    = not useRsiFilter or currRsi >= rsiBuyMin
 rsiShortOK   = not useRsiFilter or currRsi <= rsiSellMax
-longOK  = inRange and tradeDir != "Short Only" and trendLongOK and bbLongOK and rsiLongOK
-shortOK = inRange and tradeDir != "Long Only" and trendShortOK and bbShortOK and rsiShortOK
+atrOK        = not useAtrFilter or atrPct <= atrMaxPct
+volOK        = not useVolFilter or volume >= volMult * volAvg
+longOK  = inRange and atrOK and volOK and tradeDir != "Short Only" and trendLongOK and bbLongOK and rsiLongOK
+shortOK = inRange and atrOK and volOK and tradeDir != "Long Only" and trendShortOK and bbShortOK and rsiShortOK
 
 // ───────────── 상태 변수 ─────────────
 var float lastHighPivot = na
@@ -116,29 +130,52 @@ string longTrailLabel  = ts_act > ts_off ? "LTP" : "LSL"
 string shortTrailLabel = ts_act > ts_off ? "STP" : "SSL"
 f_ticks(float pct, float price) => pct / 100 * price / syminfo.mintick
 
+// ───────────── 연속 손절 집계 및 진입 휴식 ─────────────
+// 연속 익절/손절: 청산된 거래를 순서대로 집계 (한 봉에 여러 건이 청산돼도 정확)
+var int counted = 0
+var int pauseUntil = 0
+var int winRow = 0
+var int lossRow = 0
+var int maxWinRow = 0
+var int maxLossRow = 0
+while counted < strategy.closedtrades
+    if strategy.closedtrades.profit(counted) > 0
+        winRow += 1
+        lossRow := 0
+    else
+        lossRow += 1
+        winRow := 0
+        pauseUntil := bar_index + (lossRow < 2 ? coolBars1 : math.max(coolBars1, coolBars2))
+    maxWinRow := math.max(maxWinRow, winRow)
+    maxLossRow := math.max(maxLossRow, lossRow)
+    counted += 1
+
+guardOK   = not useLossGuard or bar_index >= pauseUntil
+tradeSize = useLossGuard and lossRow > 0 ? posSize * lossSizePct / 100 : posSize
+
 // ───────────── 롱 진입 ─────────────
-if pivotLongReady and strategy.position_size == 0
+if pivotLongReady and guardOK and strategy.position_size == 0
     float trailRefL = useCloseConfirm ? close : lastHighPivot
     float trailPtsL = useTS ? f_ticks(ts_act, trailRefL) : na
     float trailOffL = useTS ? f_ticks(ts_off, trailRefL) : na
     if useCloseConfirm
-        strategy.entry("Long", strategy.long, qty=posSize, oca_name="PIVOT", oca_type=strategy.oca.cancel)
+        strategy.entry("Long", strategy.long, qty=tradeSize, oca_name="PIVOT", oca_type=strategy.oca.cancel)
         strategy.exit("Long Exit", from_entry="Long", profit=f_ticks(tpMultiplier * 100, close), loss=f_ticks(slMultiplier * 100, close), trail_points=trailPtsL, trail_offset=trailOffL, comment_profit="LTP", comment_loss="LSL", comment_trailing=longTrailLabel)
     else
-        strategy.entry("Long", strategy.long, qty=posSize, stop=lastHighPivot, oca_name="PIVOT", oca_type=strategy.oca.cancel)
+        strategy.entry("Long", strategy.long, qty=tradeSize, stop=lastHighPivot, oca_name="PIVOT", oca_type=strategy.oca.cancel)
         strategy.exit("Long Exit", from_entry="Long", limit=lastHighPivot * (1 + tpMultiplier), stop=lastHighPivot * (1 - slMultiplier), trail_points=trailPtsL, trail_offset=trailOffL, comment_profit="LTP", comment_loss="LSL", comment_trailing=longTrailLabel)
     longEntryOrderPlaced := true
 
 // ───────────── 숏 진입 ─────────────
-if pivotShortReady and strategy.position_size == 0
+if pivotShortReady and guardOK and strategy.position_size == 0
     float trailRefS = useCloseConfirm ? close : lastLowPivot
     float trailPtsS = useTS ? f_ticks(ts_act, trailRefS) : na
     float trailOffS = useTS ? f_ticks(ts_off, trailRefS) : na
     if useCloseConfirm
-        strategy.entry("Short", strategy.short, qty=posSize, oca_name="PIVOT", oca_type=strategy.oca.cancel)
+        strategy.entry("Short", strategy.short, qty=tradeSize, oca_name="PIVOT", oca_type=strategy.oca.cancel)
         strategy.exit("Short Exit", from_entry="Short", profit=f_ticks(tpMultiplier * 100, close), loss=f_ticks(slMultiplier * 100, close), trail_points=trailPtsS, trail_offset=trailOffS, comment_profit="STP", comment_loss="SSL", comment_trailing=shortTrailLabel)
     else
-        strategy.entry("Short", strategy.short, qty=posSize, stop=lastLowPivot, oca_name="PIVOT", oca_type=strategy.oca.cancel)
+        strategy.entry("Short", strategy.short, qty=tradeSize, stop=lastLowPivot, oca_name="PIVOT", oca_type=strategy.oca.cancel)
         strategy.exit("Short Exit", from_entry="Short", limit=lastLowPivot * (1 - tpMultiplier), stop=lastLowPivot * (1 + slMultiplier), trail_points=trailPtsS, trail_offset=trailOffS, comment_profit="STP", comment_loss="SSL", comment_trailing=shortTrailLabel)
     shortEntryOrderPlaced := true
 
@@ -173,31 +210,14 @@ if showTable and drawNow
     color bgHeader = color.new(#f34821, 50)
     table.cell(myTable, 0, 0, "Strategy Mode", text_color=color.white, bgcolor=bgHeader, text_size=size.normal)
     table.cell(myTable, 1, 0, "Status", text_color=color.white, bgcolor=bgHeader, text_size=size.normal)
-    table.cell(myTable, 0, 1, useTrend ? "Pivot + EMA Trend" : "Pivot", text_color=color.white, bgcolor=color.black, text_size=size.normal)
-    table.cell(myTable, 1, 1, inRange ? "Active" : "Stopped", text_color=inRange ? color.green : color.red, bgcolor=color.black, text_size=size.normal)
+    table.cell(myTable, 0, 1, "Pivot + EMA/ATR/Vol/RSI", text_color=color.white, bgcolor=color.black, text_size=size.normal)
+    table.cell(myTable, 1, 1, not inRange ? "Stopped" : guardOK ? "Active" : "Paused", text_color=not inRange ? color.red : guardOK ? color.green : color.orange, bgcolor=color.black, text_size=size.normal)
 
 // ───────────── 성과 대시보드 ─────────────
 i_showDashboard = input.bool(true, "Performance Summary", group="대시보드")
 
 f_fillCell(table _table, int _row, string _title, string _value, color _bg) =>
     table.cell(_table, 0, _row, _title + "\n" + _value, bgcolor=_bg, text_color=color.white, text_size=size.auto)
-
-// 연속 익절/손절: 청산된 거래를 순서대로 집계 (한 봉에 여러 건이 청산돼도 정확)
-var int counted = 0
-var int winRow = 0
-var int lossRow = 0
-var int maxWinRow = 0
-var int maxLossRow = 0
-while counted < strategy.closedtrades
-    if strategy.closedtrades.profit(counted) > 0
-        winRow += 1
-        lossRow := 0
-    else
-        lossRow += 1
-        winRow := 0
-    maxWinRow := math.max(maxWinRow, winRow)
-    maxLossRow := math.max(maxLossRow, lossRow)
-    counted += 1
 
 var int firstBarTime = na
 if inRange and na(firstBarTime)
