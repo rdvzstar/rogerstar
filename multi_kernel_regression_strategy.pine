@@ -15,7 +15,7 @@ float posSize = sizing_mode == "% of Equity" ? (math.max(0, strategy.equity) * (
 tradeDir = input.string("Both", "Trade Direction", options=["Both", "Long Only", "Short Only"], group="Capital")
 
 // ───────────── 지표 설정 (캡처 화면 값 그대로) ─────────────
-repaint = input.bool(true, "Repaint", group="Multi Kernel Regression", tooltip="화면 표시용입니다. 켜면 양방향 회귀선과 Up/Down 라벨을 그립니다. 주문은 항상 Non Repaint 선으로만 나갑니다.")
+repaint = input.bool(true, "Repaint", group="Multi Kernel Regression", tooltip="화면 표시용입니다. 켜면 최근 500봉에 양방향 회귀선(굵은 선)을 추가로 그립니다. 주문과 Up/Down 라벨은 항상 Non Repaint 선 기준이라 과거 전체에 표시되고 바뀌지 않습니다.")
 kernelType = input.string("Epanechnikov", "Kernel Select", options=["Triangular", "Gaussian", "Epanechnikov", "Logistic", "Log Logistic", "Cosine", "Sinc", "Laplace", "Quartic", "Parabolic", "Exponential", "Silverman", "Cauchy", "Tent", "Wave", "Power", "Morters"], group="Multi Kernel Regression")
 bandwidth  = input.int(64, "Bandwidth", minval=2, maxval=499, group="Multi Kernel Regression")
 src        = input.source(close, "Source", group="Multi Kernel Regression")
@@ -105,7 +105,8 @@ plot(nrpMA - nrpDev, "Non Repaint STDEV", nrpColor, display=enableDev ? display.
 
 upTurn   = ta.crossover(nrpMA, nrpMA[1])
 downTurn = ta.crossunder(nrpMA, nrpMA[1])
-if showLabels and not repaint
+// 과거 전체에 표시되고, 봉 마감 후 바뀌지 않는 실제 매매 신호 라벨
+if showLabels
     if upTurn
         label.new(bar_index, nrpMA, "Up", xloc.bar_index, yloc.belowbar, bullish_color, label.style_label_up, text_color, lblSize)
     if downTurn
@@ -118,20 +119,16 @@ if barstate.isfirst and repaint
     for d = -499 to 499
         array.push(rpWeights, f_kernel(d, bandwidth, kernelType))
 
-var line[]  rpLines  = array.new<line>()
-var label[] rpLabels = array.new<label>()
+var line[] rpLines = array.new<line>()
 if repaint and drawNow
     while array.size(rpLines) > 0
         line.delete(array.pop(rpLines))
-    while array.size(rpLabels) > 0
-        label.delete(array.pop(rpLabels))
     int lastBar = math.min(bar_index, 499)
     // 편차 밴드를 켜면 선이 3배가 되므로 TradingView 한도(500개)에 맞춰 구간을 줄임
     int drawBars = math.min(lastBar, enableDev ? 165 : 499)
     float prevY = na
     float prevUp = na
     float prevLo = na
-    float prevDelta = na
     for i = 0 to drawBars
         float acc = 0.0
         float accSq = 0.0
@@ -145,18 +142,12 @@ if repaint and drawNow
                 sw += w
         float y = acc / sw
         float sd = enableDev ? math.sqrt(math.max(accSq / sw - y * y, 0)) * deviations : na
-        float delta = y - prevY
         if i > 0
             color c = y > prevY ? bearish_color : bullish_color
             array.push(rpLines, line.new(bar_index - i + 1, prevY, bar_index - i, y, color=c, style=lineStyle, width=3))
             if enableDev
                 array.push(rpLines, line.new(bar_index - i + 1, prevUp, bar_index - i, y + sd, color=c, style=lineStyle, width=3))
                 array.push(rpLines, line.new(bar_index - i + 1, prevLo, bar_index - i, y - sd, color=c, style=lineStyle, width=3))
-            if showLabels and delta > 0 and prevDelta < 0
-                array.push(rpLabels, label.new(bar_index - i + 1, y, "Up", xloc.bar_index, yloc.belowbar, bullish_color, label.style_label_up, text_color, lblSize))
-            if showLabels and delta < 0 and prevDelta > 0
-                array.push(rpLabels, label.new(bar_index - i + 1, y, "Down", xloc.bar_index, yloc.abovebar, bearish_color, label.style_label_down, text_color, lblSize))
-        prevDelta := delta
         prevY  := y
         prevUp := y + sd
         prevLo := y - sd
